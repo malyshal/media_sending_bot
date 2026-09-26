@@ -86,15 +86,20 @@ class TagResolverService:
         """Swap the raw query for the canonical tag in all chat filters that use it."""
         if not canonical or canonical == query:
             return
-        from sqlalchemy import select
+        from sqlalchemy import select, cast
+        from sqlalchemy.dialects.postgresql import JSONB
         from app.db.models.chat import ChatConfig
         from app.db.session import async_session
         from app.db.repositories.chat_repository import ChatRepository
 
         async with async_session() as session:
+            # Defensive cast: on drifted databases the column may still be
+            # plain `json` (migration 0009 not applied yet), and PostgreSQL
+            # has no `json @> jsonb` operator. CAST(json AS jsonb) is a no-op
+            # when the column is already jsonb.
             rows = await session.execute(select(ChatConfig).where(
-                (ChatConfig.include_tags.contains([query]))
-                | (ChatConfig.exclude_tags.contains([query]))
+                (cast(ChatConfig.include_tags, JSONB).contains([query]))
+                | (cast(ChatConfig.exclude_tags, JSONB).contains([query]))
             ))
             configs = rows.scalars().all()
             chat_repo = ChatRepository(session)
