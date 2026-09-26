@@ -412,8 +412,9 @@ async def cb_tag_inc(callback: types.CallbackQuery, state: FSMContext, api_queue
         config = await chat_repo.get_config(chat_id)
 
         # Canonical name resolution: if this query isn't a known API tag yet,
-        # schedule a background lookup (TS #24 rate limits apply).
+        # queue it for the resolver worker (TS #24 rate limits apply).
         if not known or not known.resolved:
+            await alias_repo.ensure_pending(stored_tag)
             from app.services.tag_resolver import TagResolverService
             resolver = TagResolverService(None, api_queue, jr_client, None)
             asyncio.create_task(resolver.resolve_pending(limit=1))
@@ -458,6 +459,7 @@ async def cb_tag_exc(callback: types.CallbackQuery, state: FSMContext, api_queue
         config = await chat_repo.get_config(chat_id)
 
         if not known or not known.resolved:
+            await alias_repo.ensure_pending(stored_tag)
             from app.services.tag_resolver import TagResolverService
             resolver = TagResolverService(None, api_queue, jr_client, None)
             asyncio.create_task(resolver.resolve_pending(limit=1))

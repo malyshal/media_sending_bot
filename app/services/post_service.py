@@ -54,7 +54,13 @@ class PostService:
                 elif canonical == tag and tag not in resolved:
                     resolved.append(tag)
             else:
-                # Never seen by the resolver yet — try it (resolver will catch up).
+                # Never seen by the resolver yet — queue it so the worker
+                # maps it to a canonical tag (or marks it broken) instead of
+                # us hammering the API with a dead query forever.
+                try:
+                    await alias_repo.ensure_pending(tag)
+                except Exception as e:
+                    logger.warning("ensure_pending_failed", tag=tag, error=str(e))
                 if tag not in resolved:
                     resolved.append(tag)
         return resolved

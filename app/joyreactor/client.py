@@ -220,9 +220,13 @@ class JoyReactorClient:
         tag_data = data.get("tag")
 
         if not tag_data or not tag_data.get("postPager"):
-            # Not a real tag -> try full-text search (TS #30/#56: arbitrary strings)
-            logger.info("tag_not_found_using_search", tag=tag_name)
-            return await self.search_posts(tag_name, page=page)
+            # The API doesn't know this tag. Do NOT fall back to full-text
+            # post search: the cache is filled only by real tag feeds, and
+            # unknown queries are the TagResolver's job (it maps a query to
+            # its canonical tag on demand). The resolver will mark the tag
+            # broken and everything stops asking for it.
+            logger.info("tag_not_found_no_search", tag=tag_name)
+            return []
 
         pager = tag_data["postPager"]
         total = pager.get("count") or 0

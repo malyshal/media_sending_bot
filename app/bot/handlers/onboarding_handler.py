@@ -336,6 +336,15 @@ async def _apply_tag_op(callback: CallbackQuery, state: FSMContext, op: str,
         store_tag = tag
         if known and known.resolved and known.canonical and known.canonical != tag:
             store_tag = known.canonical
+        else:
+            # Unknown/unresolved query: queue it for the resolver so it either
+            # maps to a canonical tag or gets marked broken (and stops being
+            # fetched by the scheduler/prefetcher forever).
+            if not known or not known.resolved:
+                try:
+                    await alias_repo.ensure_pending(store_tag)
+                except Exception as e:
+                    logger.warning("ensure_pending_failed", tag=store_tag, error=str(e))
         if store_tag in config.include_tags:
             new_inc = [t for t in config.include_tags if t != store_tag]
             new_exc = list(set(config.exclude_tags + [store_tag]))

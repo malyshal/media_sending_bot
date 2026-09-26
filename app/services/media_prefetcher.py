@@ -108,7 +108,8 @@ class MediaPrefetcher:
             for cfg in configs:
                 if cfg.include_tags:
                     tags.update(cfg.include_tags)
-            alias_map = await TagAliasRepository(session).resolve_queries(list(tags))
+            alias_repo = TagAliasRepository(session)
+            alias_map = await alias_repo.resolve_queries(list(tags))
             filtered: list[str] = []
             for tag in tags:
                 if tag in alias_map:
@@ -117,6 +118,13 @@ class MediaPrefetcher:
                         continue
                     filtered.append(canonical)
                 else:
+                    # Unknown query: queue it for the resolver so it resolves
+                    # to a canonical tag (or is marked broken) instead of us
+                    # asking the API for it every prefetch cycle.
+                    try:
+                        await alias_repo.ensure_pending(tag)
+                    except Exception as e:
+                        logger.warning("prefetch_ensure_pending_failed", tag=tag, error=str(e))
                     filtered.append(tag)
             tags = set(filtered) if filtered else {"memes"}
 

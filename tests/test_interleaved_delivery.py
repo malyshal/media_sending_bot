@@ -1582,3 +1582,27 @@ async def test_mixed_post_with_markers_prefers_media():
     msg = await svc.send_next_post(0, [], [], ignore_history=True)
     assert msg is not None
     assert len(bot._sp_calls) + len(bot._smg_calls) == 1
+
+
+# --------------------------------------- no full-text search fallback on tags
+
+@pytest.mark.asyncio
+async def test_fetch_posts_by_tag_does_not_search_posts():
+    """Unknown tag -> empty result, NO full-text post search on the site.
+    Post search is reserved for the TagResolver (query -> canonical tag)."""
+    from app.joyreactor.client import JoyReactorClient
+
+    client = JoyReactorClient()
+    queries = []
+
+    async def fake_execute(query, variables=None):
+        queries.append(query[:40])
+        return {"data": {"tag": None}}  # API doesn't know this tag
+
+    client.execute = fake_execute
+    search_posts_spy = AsyncMock()
+    client.search_posts = search_posts_spy
+
+    out = await client.fetch_posts_by_tag("full-bosomed asians")
+    assert out == []
+    search_posts_spy.assert_not_awaited()
