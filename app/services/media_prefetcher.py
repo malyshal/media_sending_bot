@@ -47,11 +47,11 @@ class MediaPrefetcher:
         downloaded = 0
         for post in posts:
             for url, mtype in self._media_items(post):
-                if self.media_manager.cached_path(url):
+                if self.media_manager.prefetched(url):
                     continue
                 try:
                     await self.api_queue.enqueue(
-                        self.media_manager.process_media, url, mtype, priority=3
+                        self.media_manager.prefetch, url, mtype, priority=3
                     )
                     downloaded += 1
                 except Exception as e:
@@ -63,7 +63,7 @@ class MediaPrefetcher:
                             if resolved:
                                 for u2, t2 in resolved:
                                     await self.api_queue.enqueue(
-                                        self.media_manager.process_media, u2, mtype or u2.split(".")[-1], priority=3
+                                        self.media_manager.prefetch, u2, mtype or u2.split(".")[-1], priority=3
                                     )
                                     downloaded += 1
                                 continue

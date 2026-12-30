@@ -6,7 +6,7 @@ services:
     env_file:
       - .env
     volumes:
-      # MEDIA_DIR: mount an external disk here in production (LXC)
+      # Persistent local index and temporary files
       - media_data:/app/tmp/media
     depends_on:
       - db

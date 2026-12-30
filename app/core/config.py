@@ -1,3 +1,4 @@
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import List
 
@@ -29,8 +30,12 @@ class Settings(BaseSettings):
     # 'redis' is reserved for multi-instance scaling.
     queue_type: str = "memory"
 
-    # Media storage directory (mount an external disk here in production).
+    # Private local workspace and optional WebDAV storage.
     # Downloaded media is cached by URL hash and reused across deliveries.
+    joydav_url: str = ""
+    joydav_conditional_delete: bool = False
+    joydav_user: str = ""
+    joydav_password: SecretStr | None = None
     media_dir: str = "tmp/media"
 
     # Image CDN base (test deployments may point it at a local TCP proxy)

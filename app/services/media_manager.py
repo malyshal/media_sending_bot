@@ -3,7 +3,7 @@
 Files are cached in MEDIA_DIR keyed by SHA-256 of the source URL, so:
   - a post downloaded once is never downloaded again;
   - a background prefetcher can warm the cache before the user asks;
-  - in production MEDIA_DIR can be a mounted external disk (LXC).
+  - WebDAV mode keeps only the index and temporary files locally.
 """
 import asyncio
 import hashlib
@@ -21,11 +21,15 @@ MEDIA_TTL_HOURS = 48
 
 
 class MediaManager:
-    def __init__(self, media_dir: str | None = None):
+    def __init__(self, media_dir: str | None = None, *, local_only=False):
         self.media_dir = Path(media_dir or settings.media_dir)
         self.media_dir.mkdir(parents=True, exist_ok=True)
         self.tmp_dir = self.media_dir / "tmp"
         self.tmp_dir.mkdir(parents=True, exist_ok=True)
+        self.dav = None
+        if not local_only and settings.joydav_url:
+            from app.services.dav_cache import DavCache
+            self.dav = DavCache(self, settings)
         self.max_size = settings.max_media_size_mb * 1024 * 1024
 
     # ------------------------------------------------------------- paths
@@ -66,6 +70,15 @@ class MediaManager:
 
     # ------------------------------------------------------------ public
 
+    def prefetched(self, url):
+        return self.dav.known(url) if self.dav else bool(self.cached_path(url))
+
+    async def prefetch(self, url, kind):
+        if self.dav and self.dav.known(url):
+            return
+        path, _ = await self.process_media(url, kind)
+        await self.cleanup_file(path)
+
     async def process_media(self, source_url: str, media_type: str) -> Tuple[Path, str]:
         """Download (if needed), process (if needed), return a ready file path.
 
@@ -73,6 +86,8 @@ class MediaManager:
         The caller decides when to delete the file (post-delivery cleanup only
         removes files that were downloaded in this run).
         """
+        if self.dav:
+            return await self.dav.process(source_url, media_type)
         cached = self.cached_path(source_url)
         if cached:
             mime = "video/mp4" if cached.suffix == ".mp4" else "image/jpeg"
@@ -302,8 +317,13 @@ class MediaManager:
         """Remove cached media files older than the TTL (background worker)."""
         import time as _time
         cutoff = _time.time() - ttl_hours * 3600
+        if self.dav:
+            await self.dav.expire(cutoff)
         removed = 0
-        for f in list(self.media_dir.glob("raw_*")) + list(self.media_dir.glob("proc_*")) + list(self.tmp_dir.glob("*")):
+        files = list(self.tmp_dir.glob("*"))
+        if not self.dav:
+            files += list(self.media_dir.glob("raw_*")) + list(self.media_dir.glob("proc_*"))
+        for f in files:
             try:
                 if f.is_file() and f.stat().st_mtime < cutoff:
                     await asyncio.to_thread(os.remove, f)
