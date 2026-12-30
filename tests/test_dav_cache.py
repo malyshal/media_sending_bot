@@ -153,3 +153,68 @@ def test_server_ignoring_preconditions(tmp_path, monkeypatch):
         assert len(names) == 2
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("case", ["normal", "edited", "replaced", "race", "retry", "missing", "collision"])
+def test_opencloud_expiry(tmp_path, monkeypatch, case):
+    monkeypatch.setattr(settings, "joydav_url", "https://example.org/dav/JoyBot/")
+    monkeypatch.setattr(settings, "joydav_user", "public")
+    monkeypatch.setattr(settings, "joydav_password", SecretStr("test"))
+    monkeypatch.setattr(settings, "joydav_opencloud_cleanup", True)
+    dav = MediaManager(tmp_path).dav
+    name = "a" * 64 + ".jpg"
+    other = "b" * 64 + ".jpg"
+    identity = ("bot-id", '"v1"')
+    foreign = ("user-id", '"v1"')
+    objects = {name: identity, other: foreign}
+    deleted = []
+    attempts = []
+
+    def handle(req):
+        key = req.url.path.split("/")[-1]
+        assert key != other
+        if req.method == "HEAD":
+            if key not in objects:
+                return httpx.Response(404)
+            fid, tag = objects[key]
+            return httpx.Response(200, headers={"OC-FileId": fid, "ETag": tag})
+        if req.method == "MOVE":
+            dst = req.headers["Destination"].split("/")[-1]
+            assert req.headers["Overwrite"] == "F"
+            if case == "collision":
+                objects[dst] = foreign
+                return httpx.Response(412)
+            if case == "race" and key == name:
+                objects[key] = foreign
+            objects[dst] = objects.pop(key)
+            return httpx.Response(201)
+        assert req.method == "DELETE" and key != name
+        attempts.append(key)
+        if case == "retry" and len(attempts) == 1:
+            return httpx.Response(503)
+        deleted.append(objects.pop(key))
+        return httpx.Response(204)
+
+    dav.options["transport"] = httpx.MockTransport(handle)
+    now = time.time()
+    dav.record_upload(name, *identity, now)
+    dav.query("INSERT INTO cache VALUES (?,?,?,?,?)", ("x", other, "image/jpeg", '"v1"', 0))
+    asyncio.run(dav.expire(now + 1))
+    assert not attempts and objects[name] == identity
+    dav.query("UPDATE uploads SET created=?", (now - 48 * 3600 - 1,))
+    if case == "edited":
+        objects[name] = ("bot-id", '"v2"')
+    if case == "replaced":
+        objects[name] = foreign
+    if case == "missing":
+        del objects[name]
+    asyncio.run(dav.expire(now))
+    if case == "collision":
+        assert dav.query("SELECT staged FROM uploads") == [(None,)]
+    if case == "retry":
+        assert dav.query("SELECT staged FROM uploads")[0][0] == attempts[0]
+        asyncio.run(dav.expire(now))
+    assert objects[other] == foreign
+    assert deleted == ([identity] if case in ("normal", "retry") else [])
+    if case in ("race", "replaced"):
+        assert objects[name] == foreign

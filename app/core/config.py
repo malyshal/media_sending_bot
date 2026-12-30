@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     # Private local workspace and optional WebDAV storage.
     # Downloaded media is cached by URL hash and reused across deliveries.
     joydav_url: str = ""
+    joydav_opencloud_cleanup: bool = False
     joydav_conditional_delete: bool = False
     joydav_user: str = ""
     joydav_password: SecretStr | None = None
